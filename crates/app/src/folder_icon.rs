@@ -60,6 +60,9 @@ impl FolderIcon {
     fn shown(&self, window: &Window, cx: &mut App) -> AnyElement {
         let size = self.size;
         let path: &Path = &self.path;
+        if let Some(color) = crate::folder_colors::folder(path) {
+            return crate::explorer::colored_folder_icon(color, size);
+        }
         let asker = self.asker.unwrap_or_else(|| window.current_view());
         let px = icon_source_px(f32::from(size), window.scale_factor());
         let (own, known) = self.media.update(cx, |media, cx| {

@@ -103,6 +103,7 @@ mod explorer;
 mod external;
 mod file_icons;
 mod finish_first;
+mod folder_colors;
 mod folder_icon;
 mod folder_views;
 mod follow_settings;
@@ -617,6 +618,7 @@ fn app_main(mut args: Args) {
             },
         );
         frame_probe::init();
+        folder_colors::init(cx);
         // Settings load in the background; benchmarks neither read nor write, so test folders don't
         // land in Recent.
         let store = settings::SettingsStore::init(

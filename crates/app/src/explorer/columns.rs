@@ -712,6 +712,7 @@ impl Explorer {
         (part, ix): (&'static str, usize),
         marked: bool,
         picked: Option<bool>,
+        background: Option<gpui::Rgba>,
         told: &Told,
     ) -> Stateful<Div> {
         let up = self.column_view.above() - level;
@@ -720,6 +721,7 @@ impl Explorer {
         let selected = marked || picked.is_some();
         let focused = picked == Some(true);
         let wash = super::view::cells::row_wash(ix, &group, selected, false, focused, told)
+            .when_some(background.filter(|_| !selected), |d, color| d.bg(color))
             .when(marked && picked.is_none(), |d| d.bg(theme::selection()));
         div()
             .id((part, ix))
@@ -792,6 +794,7 @@ impl Explorer {
             images: self.level_images(entries, dir, range.clone(), cx),
             targets: self.link_targets(Some(dir), entries, range.clone(), cx),
             known: self.known_folders(Some(dir), entries, range.clone(), cx),
+            folder_colors: crate::folder_colors::items(Some(dir), entries, range.clone()),
             // Items cut from the level stay faded here after going into a folder beside them, as
             // in the list.
             cut: self.level_cut_flags(entries, dir, range.clone(), cx),
@@ -866,7 +869,15 @@ impl Explorer {
                 // The folder shown on the right is marked.
                 let told = Told::default();
                 let is_picked = picked.as_ref() == Some(&name);
-                self.level_row(level, ("row", ix), current, is_picked.then_some(focused), &told)
+                let (label, background) = self.level_name(entry, &dir, &decor, cx);
+                self.level_row(
+                    level,
+                    ("row", ix),
+                    current,
+                    is_picked.then_some(focused),
+                    background,
+                    &told,
+                )
                     .map(|row| Self::with_level_menu(row, (dir.clone(), Arc::clone(&name)), cx))
                     .a11y_item(ix, current || is_picked, false, || {
                         crate::a11y::item_label(&self.shown_name_of(entry), &decor.spoken_tags())
@@ -896,7 +907,7 @@ impl Explorer {
                         theme::icon(),
                         self.measured.ui_scale,
                     ))
-                    .child(self.level_name(entry, &dir, &decor, cx))
+                    .child(label)
                     .when(is_dir, |d| d.child(chevron()))
                     .when_some(shortcut, |d, place| {
                         d.drop_target(place.look(Look::Told(Rc::clone(&told))))
@@ -948,8 +959,14 @@ impl Explorer {
         )
     }
 
-    /// The name of `entry` in the level on `dir`, with its tags, or the box while it is renamed.
-    fn level_name(&self, entry: &Entry, dir: &Path, decor: &Decoration, cx: &Context<Self>) -> Div {
+    /// Name and row tint, or the rename box without a tint.
+    fn level_name(
+        &self,
+        entry: &Entry,
+        dir: &Path,
+        decor: &Decoration,
+        cx: &Context<Self>,
+    ) -> (Div, Option<gpui::Rgba>) {
         let rename = self
             .renaming
             .as_ref()
@@ -961,7 +978,8 @@ impl Explorer {
             .flex()
             .items_center()
             .gap(theme::s_6());
-        if rename.is_some() {
+        let background = decor.folder_background.filter(|_| rename.is_none());
+        let label = if rename.is_some() {
             cell.child(name_cell(
                 entry,
                 rename,
@@ -974,7 +992,8 @@ impl Explorer {
         } else {
             cell.child(div().min_w_0().truncate().child(decor.name_text()))
                 .children(Self::row_tags(decor, false, cx))
-        }
+        };
+        (label, background)
     }
 
     /// Rows of the drives (#523), `level`'s column: like folder rows, with the sidebar's drive
@@ -1012,7 +1031,7 @@ impl Explorer {
                 let tip = label.clone();
                 let told = Told::default();
                 let row = self
-                    .level_row(level, ("drive", ix), current, None, &told)
+                    .level_row(level, ("drive", ix), current, None, None, &told)
                     // A drive's menu is the one it has in the sidebar.
                     .on_mouse_down(
                         MouseButton::Right,

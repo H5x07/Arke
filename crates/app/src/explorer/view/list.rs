@@ -337,6 +337,7 @@ impl Explorer {
         is_selected: bool,
         is_cursor: bool,
         focused: bool,
+        background: Option<gpui::Rgba>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         // A program opens files dropped on it, and a shortcut to a folder takes them into that; it
@@ -365,6 +366,7 @@ impl Explorer {
             focused,
             drop_ok.as_ref().map(Rc::clone),
         )
+        .when_some(background.filter(|_| !is_selected), |d, color| d.bg(color))
         .group_drag_over::<TagDrag>(group.clone(), tag_over);
         // The row's wash draws the highlight of a folder or program row; a file inside an expanded
         // folder passes drops to that folder and isn't highlighted itself.
@@ -619,7 +621,8 @@ impl Explorer {
                     .then(|| self.item_checkbox(ix, is_selected, cx));
                 // Where an input method's composition shows (`list_ime.rs`).
                 let ime_anchor = (focused && cursor == Some(ix)).then(|| self.ime_anchor_probe());
-                self.row_shell(ix, is_selected, is_cursor, focused, cx)
+                let background = decor.folder_background.filter(|_| rename_input.is_none());
+                self.row_shell(ix, is_selected, is_cursor, focused, background, cx)
                     .a11y_item(ix, is_selected, cursor == Some(ix), || {
                         self.item_a11y_label(entry, &decor)
                     })
@@ -1085,6 +1088,9 @@ impl Explorer {
                         let play = self.play_mark(entry, decor.picture(), tile);
                         let shown = decor.name_text();
                         let tag = Self::tile_tag(&decor, tile.image);
+                        let background = decor
+                            .folder_background
+                            .filter(|_| !is_selected && rename_input.is_none());
                         let label = Self::tile_label(ix, entry, rename_input, shown, tag, cx);
                         let corner = self.corner_marks(ix, entry, &decor, None);
                         let check = self.tile_check(ix, is_selected, cx);
@@ -1094,6 +1100,7 @@ impl Explorer {
                             (focused && cursor == Some(ix)).then(|| self.ime_anchor_probe());
 
                         self.item_shell(ix, is_selected, is_cursor, focused, drops, cx)
+                            .when_some(background, |tile, color| tile.bg(color))
                             .a11y_item(ix, is_selected, cursor == Some(ix), || {
                                 self.item_a11y_label(entry, &decor)
                             })
@@ -1691,7 +1698,8 @@ impl Explorer {
             .display
             .show_checkboxes
             .then(|| self.item_checkbox(ix, is_selected, cx));
-        self.row_shell(ix, is_selected, is_cursor, focused, cx)
+        let background = decor.folder_background.filter(|_| rename.is_none());
+        self.row_shell(ix, is_selected, is_cursor, focused, background, cx)
             .a11y_item(ix, is_selected, cursor == Some(ix), || {
                 self.row_a11y_label(&name, entry, decor, Some((hit, location.as_str())))
             })

@@ -1,0 +1,6 @@
+{
+  "rules": [
+    { "path": "D:\\Example", "icon": "#F97316" },
+    { "path": "D:/项目/资料", "icon": "#2563EB", "background": "#3B82F626" }
+  ]
+}

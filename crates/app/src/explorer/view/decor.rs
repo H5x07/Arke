@@ -69,6 +69,7 @@ pub(in crate::explorer) struct Marks {
     pub(in crate::explorer) targets: Vec<Option<Entry>>,
     /// Which of them are known folders ([`Explorer::known_folders`]).
     pub(in crate::explorer) known: Vec<Option<KnownFolder>>,
+    pub(in crate::explorer) folder_colors: Vec<Option<crate::folder_colors::Colors>>,
     /// Which of them are cut and not pasted yet.
     pub(in crate::explorer) cut: Vec<bool>,
     pub(in crate::explorer) cloud: CloudMarks,
@@ -117,6 +118,8 @@ fn is_nested(entry: &Entry) -> bool {
 
 /// The icon an item is drawn with.
 enum ItemIcon {
+    /// An explicit path rule takes precedence over pictures and system icons.
+    ColoredFolder(u32),
     /// A server's share.
     Share,
     /// A folder with the first pictures it holds (#324).
@@ -147,6 +150,7 @@ pub(in crate::explorer) struct Decoration {
     /// The bytes of `name` that have the words searched for.
     found: Vec<Range<usize>>,
     icon: ItemIcon,
+    pub(in crate::explorer) folder_background: Option<gpui::Rgba>,
     /// A symlink or junction, which gets Explorer's shortcut arrow.
     link: bool,
     /// A `.lnk`, whose icon has the arrow already, but not its target's thumbnail when it shows that
@@ -187,6 +191,7 @@ impl Explorer {
                 let drawn = items.clone().filter_map(|ix| entries.get(ix));
                 self.tag_marks(here, drawn, cx)
             }),
+            folder_colors: crate::folder_colors::items(here, entries, items.clone()),
             known: self.known_folders(here, entries, items, cx),
             programs: self.program_marks_of(names),
             cut: self.cut_flags(names, cx),
@@ -245,6 +250,7 @@ impl Explorer {
             images: self.hit_icons(root, hits, cx),
             targets: self.link_targets(Some(root), hits, 0..hits.len(), cx),
             known: self.known_folders(Some(root), hits, 0..hits.len(), cx),
+            folder_colors: crate::folder_colors::items(Some(root), hits, 0..hits.len()),
             cut: self.hits_cut(root, hits, cx),
             cloud: CloudMarks::Found(here && self.in_cloud(root), self.cloud.snapshot()),
             versions: if here {
@@ -321,17 +327,19 @@ impl Explorer {
         marks: &Marks,
     ) -> Decoration {
         let image = marks.images.get(k).cloned().flatten();
-        let icon = match (image, marks.known.get(k).copied().flatten()) {
+        let color = marks.folder_colors.get(k).copied().flatten();
+        let icon = match (color, image, marks.known.get(k).copied().flatten()) {
+            (Some(color), _, _) => ItemIcon::ColoredFolder(color.icon),
             _ if marks.shares => ItemIcon::Share,
             // A plain folder only gets an image for its pictures: a custom icon makes it another
             // kind of folder, and a known folder shows its own icon.
-            (Some(pictures), None) if MediaKey::shows_pictures(entry) => {
+            (_, Some(pictures), None) if MediaKey::shows_pictures(entry) => {
                 ItemIcon::Pictures(pictures.image)
             }
-            (Some(own), _) if own.own_icon => ItemIcon::OwnIcon(own.image),
-            (Some(own), _) => ItemIcon::Own(own.image),
-            (None, Some(kind)) if known_glyph(kind).is_some() => ItemIcon::Known(kind),
-            (None, _) => marks
+            (_, Some(own), _) if own.own_icon => ItemIcon::OwnIcon(own.image),
+            (_, Some(own), _) => ItemIcon::Own(own.image),
+            (_, None, Some(kind)) if known_glyph(kind).is_some() => ItemIcon::Known(kind),
+            (_, None, _) => marks
                 .targets
                 .get(k)
                 .cloned()
@@ -350,6 +358,7 @@ impl Explorer {
             name,
             found,
             icon,
+            folder_background: color.and_then(|c| c.background).map(gpui::rgba),
             link: entry.is_link(),
             shortcut: entry.extension() == "lnk",
             app: marks.apps.get(k).cloned().flatten(),
@@ -537,6 +546,7 @@ impl Decoration {
             _ => icon,
         };
         let visual = match &self.icon {
+            ItemIcon::ColoredFolder(color) => super::cells::colored_folder_icon(*color, icon),
             ItemIcon::Share => crate::assets::tinted(Icon::NetDrive, icon, theme::text_muted()),
             ItemIcon::Pictures(pictures) => folder_with_pictures(Arc::clone(pictures), icon),
             ItemIcon::Known(kind) => known_visual(entry, *kind, icon),
@@ -562,6 +572,7 @@ impl Decoration {
     #[cfg(test)]
     fn drew_icon(&self, icon: Pixels, arrow: bool) {
         match &self.icon {
+            ItemIcon::ColoredFolder(_) => self.drew("icon: colored folder"),
             ItemIcon::Share => self.drew("icon: share"),
             ItemIcon::Pictures(_) => self.drew("icon: pictures"),
             ItemIcon::Known(kind) => self.drew(format!("icon: {kind:?}")),

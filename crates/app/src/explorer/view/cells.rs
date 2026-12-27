@@ -701,6 +701,17 @@ pub(crate) fn kind_icon(kind: FileKind, size: Pixels) -> AnyElement {
 
 /// Arke's own icon of `kind`.
 fn own_kind_icon(kind: FileKind, size: Pixels) -> AnyElement {
+    if kind == FileKind::Folder {
+        return folder_layers(size, None);
+    }
+    crate::file_icons::icon(Look::of(kind, ""), size)
+}
+
+pub(crate) fn colored_folder_icon(color: u32, size: Pixels) -> AnyElement {
+    folder_layers(size, Some(gpui::rgb(color)))
+}
+
+fn folder_layers(size: Pixels, tint: Option<gpui::Rgba>) -> AnyElement {
     let layer = |icon: Icon, color: gpui::Rgba| {
         svg()
             .absolute()
@@ -710,26 +721,30 @@ fn own_kind_icon(kind: FileKind, size: Pixels) -> AnyElement {
             .path(icon.path())
             .text_color(color)
     };
-    if kind == FileKind::Folder {
-        let base = div().relative().size(size).flex_none();
-        let (back, front) = theme::folder_colors();
-        if is_small(size) {
-            return base
-                .child(layer(Icon::FolderBack, back))
-                .child(layer(Icon::FolderFront, front))
-                .into_any_element();
-        }
-        // Large: a deeper back panel, a sheet of paper peeking out and a lit front flap edge, so
-        // the folder has depth next to thumbnails instead of being a flat block.
-        let (deep, paper, lip) = theme::folder_depth_colors();
+    let base = div().relative().size(size).flex_none();
+    let (back, front) = theme::folder_colors();
+    let shade = |fallback, light: f32, weight: f32| {
+        tint.map_or(fallback, |c| gpui::Rgba {
+            r: c.r * weight + light,
+            g: c.g * weight + light,
+            b: c.b * weight + light,
+            a: c.a,
+        })
+    };
+    let front = tint.unwrap_or(front);
+    if is_small(size) {
         return base
-            .child(layer(Icon::FolderLgBack, deep))
-            .child(layer(Icon::FolderLgPaper, paper))
-            .child(layer(Icon::FolderLgFront, front))
-            .child(layer(Icon::FolderLgLip, lip))
+            .child(layer(Icon::FolderBack, shade(back, 0., 0.8)))
+            .child(layer(Icon::FolderFront, front))
             .into_any_element();
     }
-    crate::file_icons::icon(Look::of(kind, ""), size)
+    // Keep the paper neutral between the shaded back and the highlighted front flap.
+    let (deep, paper, lip) = theme::folder_depth_colors();
+    base.child(layer(Icon::FolderLgBack, shade(deep, 0., 0.72)))
+        .child(layer(Icon::FolderLgPaper, paper))
+        .child(layer(Icon::FolderLgFront, front))
+        .child(layer(Icon::FolderLgLip, shade(lip, 0.3, 0.7)))
+        .into_any_element()
 }
 
 /// The icon of a file of `kind` with the lowercase extension `ext`, which tells formats sharing a

@@ -15,7 +15,7 @@ use gpui::{Context, Window};
 use rust_i18n::t;
 
 use super::archive::is_archive;
-use super::{MenuCommand, open_with_list};
+use super::{MenuCommand, MenuEntry, open_with_list};
 use crate::explorer::ops::{
     CutFiles, DeleteFiles, DeletePermanently, NewFolder, PasteFiles, PasteShortcut, RenameFile,
 };
@@ -25,6 +25,45 @@ use crate::settings::SettingsStore;
 use crate::shell::{PIN_TO_START_VERB, SHARE_VERB, Shell, ShellError};
 
 impl Explorer {
+    fn pick_folder_color(&mut self, action: crate::folder_colors::Action, cx: &mut Context<Self>) {
+        use crate::folder_colors::{Action, Colors, target};
+
+        let Some(menu) = self.context_menu.open.as_mut() else {
+            return;
+        };
+        let Some(path) = target(&menu.targets) else {
+            return;
+        };
+        let level = menu.open.len();
+        let command = MenuCommand::FolderColor(action);
+        let Some(ix) = menu.level(level).iter().position(|row| {
+            matches!(row, MenuEntry::Item(item) if item.enabled && item.command == command)
+        }) else {
+            return;
+        };
+        crate::folder_colors::submit(path, action, &self.events_tx, cx);
+        let colors = action.apply(menu.folder_colors);
+        menu.folder_colors = colors;
+        // Keep row positions stable even when a custom color or alpha loses its check.
+        if let Some(rows) = menu.level_mut(level) {
+            for row in rows {
+                if let MenuEntry::Item(item) = row
+                    && let MenuCommand::FolderColor(choice) = item.command
+                {
+                    item.checked = match choice {
+                        Action::Icon(rgb) => colors.is_some_and(|c| c.icon == rgb),
+                        Action::Highlight(alpha) => colors.map_or(0, Colors::alpha) == alpha,
+                        Action::Reset => colors.is_none(),
+                    };
+                }
+            }
+        }
+        menu.hover_task = None;
+        menu.highlighted = Some(ix);
+        menu.scroll_row_into_view(level, ix);
+        cx.notify();
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "One arm per command; splitting it up would scatter them"
@@ -37,6 +76,10 @@ impl Explorer {
     ) {
         use MenuCommand as C;
         if self.run_tag_row(command, cx) {
+            return;
+        }
+        if let C::FolderColor(action) = command {
+            self.pick_folder_color(action, cx);
             return;
         }
         if let C::PinPending(ix) = command {
@@ -409,6 +452,7 @@ impl Explorer {
             | C::MoreOptions
             | C::PinPending(_)
             | C::Recalled(_)
+            | C::FolderColor(_)
             | C::ToggleTag(_)
             | C::MakeTag => {}
             C::Shell(_) | C::ShellPart { .. } if shares => {

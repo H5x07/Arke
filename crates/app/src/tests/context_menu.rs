@@ -6,6 +6,70 @@
 
 use super::*;
 
+#[gpui::test]
+fn folder_color_picker_keeps_both_menus_open_until_escape(cx: &mut TestAppContext) {
+    use crate::folder_colors::{Action, capture_edits};
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\picker", vec![dir("sample")]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\picker");
+    let next_edit = cx.update(|_, cx| capture_edits(cx));
+    wait_until(cx, &view, "load", loaded(r"C:\picker"));
+    right_click(&view, cx, Some(0));
+    super::popup_menus::highlight_row(cx, "文件夹配色");
+    cx.simulate_keystrokes("right");
+    cx.run_until_parked();
+
+    let popup = view.update(cx, |v, _| {
+        let menu = v.context_menu.open.as_ref().unwrap();
+        menu.popup_for_test(1).unwrap().0
+    });
+    let mut picker = VisualTestContext::from_window(popup, &cx.cx);
+    let check = |cx: &mut VisualTestContext, action, labels: [&str; 2]| {
+        assert_eq!(
+            next_edit(),
+            Some((PathBuf::from(r"C:\picker\sample"), action))
+        );
+        view.update(cx, |v, _| {
+            let menu = v.context_menu.open.as_ref().expect("parent still open");
+            assert_eq!(menu.depth(), 1);
+            assert_eq!(menu.popup_for_test(1).unwrap().0, popup);
+            assert_eq!(menu.checked_labels_at(1), labels);
+        });
+    };
+    for (ix, rgb, label) in [(0, 0xef4444, "红色"), (1, 0xf97316, "橙色")] {
+        let at = view.update(cx, |v, _| {
+            let menu = v.context_menu.open.as_ref().unwrap();
+            menu.row_drawn_for_test(1, ix).unwrap().center()
+        });
+        picker.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+        picker.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+        picker.run_until_parked();
+        check(cx, Action::Icon(rgb), [label, "关闭高亮"]);
+    }
+
+    // Enter repeats the clicked row. No save has completed, even after several changes.
+    cx.simulate_keystrokes("enter");
+    check(cx, Action::Icon(0xf97316), ["橙色", "关闭高亮"]);
+    cx.simulate_keystrokes("end up enter");
+    check(cx, Action::Highlight(0x40), ["橙色", "强高亮（25%）"]);
+    cx.simulate_keystrokes("home enter");
+    check(cx, Action::Icon(0xef4444), ["红色", "强高亮（25%）"]);
+    cx.simulate_keystrokes("end up up up up enter");
+    check(cx, Action::Highlight(0), ["红色", "关闭高亮"]);
+    cx.simulate_keystrokes("end enter");
+    check(cx, Action::Reset, ["关闭高亮", "恢复默认"]);
+    cx.simulate_keystrokes("up enter");
+    check(cx, Action::Highlight(0x40), ["蓝色", "强高亮（25%）"]);
+
+    cx.simulate_keystrokes("escape");
+    let depth = view.update(cx, |v, _| v.context_menu.open.as_ref().unwrap().depth());
+    assert_eq!(depth, 0);
+    cx.simulate_keystrokes("escape");
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
+    assert_eq!(next_edit(), None);
+}
+
 /// Background menu: "New text document" picks a unique name (number before the extension) and
 /// starts renaming. "Show more options" reads this folder's background menu.
 #[gpui::test]

@@ -1,3 +1,30 @@
+> **Unofficial source-only fork · Modified 2026-12-28**  
+> Based on [Koimsurai/Arke v0.15.1](https://github.com/Koimsurai/Arke/tree/v0.15.1). Not an official build or endorsed by the upstream author. Copyright (C) 2026 Koimsurai. [AGPL-3.0-only](LICENSE) · [NOTICE](NOTICE) · [Trademark policy](TRADEMARK.md).
+
+## Folder colors & highlights / 文件夹配色与高亮
+
+![Nine folder colors and four highlight settings in icon view](docs/folder-colors/grid.png)
+
+Right-click a single folder → **文件夹配色** to try nine colors, adjust highlighting or restore defaults without reopening the menu. Exact Windows paths, optional translucent backgrounds and live JSON reload. No `desktop.ini` changes. The new menu labels are in Chinese. Windows resource builds also stage the icon outside the source path for compatibility with non-ASCII paths.
+
+右键单个文件夹 → **文件夹配色**，可连续选色、调整高亮或恢复默认。详见[中文说明](docs/folder-colors.zh-CN.md)和[示例配置](folder-colors.example.json)。仅提供源码，不提供修改版安装包。下方为上游原始说明，下载链接指向官方原版，不包含上述功能。
+
+### Details view · 详细信息
+
+![Folder colors in detailed rows, including icon only and 10%, 15%, 25% highlights](docs/folder-colors/details.png)
+
+### Pick a color · 连续选色
+
+The submenu stays open as you change colors and highlights. Press Esc to go back, or click outside to dismiss. Only the selected folder's rule changes.
+
+选色后菜单保持展开，可以继续调整高亮。按 Esc 逐级返回，或点击菜单外关闭。
+
+<img src="docs/folder-colors/menu.png" alt="Folder color submenu with blue and 15% highlight selected" width="480">
+
+**Source only. Any downloads below are upstream builds without these changes.**
+
+---
+
 <p align="center"><img src="crates/app/assets/brand/arke.svg" width="96" alt="Arke logo"></p>
 
 <h1 align="center">Arke</h1>

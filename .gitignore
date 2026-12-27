@@ -2,3 +2,6 @@
 *.pdb
 /dist
 /dist-fast
+
+# Local folder color preferences
+folder-colors.json

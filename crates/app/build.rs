@@ -383,7 +383,9 @@ fn main() {
         .map(u32::to_string)
         .collect::<Vec<_>>()
         .join(",");
-    let icon = manifest.join("assets/brand/arke.ico");
+    // RC.exe may misread Unicode source paths. Stage the icon beside the generated RC.
+    let icon = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("arke.ico");
+    std::fs::copy(manifest.join("assets/brand/arke.ico"), &icon).expect("stage Arke icon");
     let template = std::fs::read_to_string(manifest.join("arke.rc"))
         .unwrap_or_else(|err| panic!("cannot read arke.rc: {err}"));
     let rc = template

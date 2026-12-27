@@ -215,6 +215,7 @@ pub(crate) enum MenuCommand {
     NewFileIn,
     /// Folder item: a subfolder search rooted at it, like VS Code's "Find in Folder".
     SearchInFolder,
+    FolderColor(crate::folder_colors::Action),
     /// Undo the last file operation (Ctrl+Z).
     Undo,
     /// Redo the last undone file operation (Ctrl+Y).
@@ -990,6 +991,8 @@ pub(crate) struct ContextMenu {
     type_apps_asked: bool,
     /// What "Tags" needs to know (#312).
     tags: tags::TagMenu,
+    /// The open picker's snapshot, including choices still queued for saving.
+    folder_colors: Option<crate::folder_colors::Colors>,
     /// Differs per menu open; used as the animation id so only a new menu replays the entrance.
     serial: u64,
     /// When it was made and what it got to since, for the log, which says how long each part of
@@ -1168,6 +1171,7 @@ impl ContextMenu {
             type_apps: Vec::new(),
             type_apps_asked: false,
             tags: tags::TagMenu::default(),
+            folder_colors: None,
             serial,
             timeline: Timeline {
                 serial,

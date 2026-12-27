@@ -83,7 +83,7 @@ impl Explorer {
             self.selection.clear();
             self.drop_level_pick();
         }
-        self.open_context_menu(event.position, window, cx);
+        self.open_context_menu_with(event.position, window.modifiers().shift, true, window, cx);
         // The list is focusable. Without this GPUI hands focus back to the list afterwards and the
         // menu
         // never sees Esc or arrow keys.
@@ -120,7 +120,7 @@ impl Explorer {
     ) {
         let size = window.viewport_size();
         let at = point(size.width / 2., size.height / 3.);
-        self.open_context_menu_with(at, extended, window, cx);
+        self.open_context_menu_with(at, extended, false, window, cx);
         // Opened from the keyboard: the access keys are underlined from the start.
         if let Some(menu) = self.context_menu.open.as_mut() {
             menu.cues = Cues::opened(true, menu.cues.shown());
@@ -174,13 +174,14 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let extended = window.modifiers().shift;
-        self.open_context_menu_with(position, extended, window, cx);
+        self.open_context_menu_with(position, extended, false, window, cx);
     }
 
     fn open_context_menu_with(
         &mut self,
         position: Point<Pixels>,
         extended: bool,
+        background: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -191,7 +192,8 @@ impl Explorer {
         }
         let (mut menu, early_events) = match self.context_menu.early.take() {
             Some(early)
-                if early.menu.targets == targets
+                if !background
+                    && early.menu.targets == targets
                     && early.menu.extended == extended
                     && early.made.elapsed() < EARLY_MENU_FOR =>
             {
@@ -201,7 +203,8 @@ impl Explorer {
                 if let Some(early) = other {
                     self.drop_early_menu(early);
                 }
-                (self.make_context_menu(position, extended, cx), Vec::new())
+                let menu = self.make_context_menu(position, extended, background, cx);
+                (menu, Vec::new())
             }
         };
         menu.position = position;
@@ -223,7 +226,7 @@ impl Explorer {
         if !self.services.shell.shell_menu_prefetch() {
             return;
         }
-        let menu = self.make_context_menu(Point::default(), shift, cx);
+        let menu = self.make_context_menu(Point::default(), shift, false, cx);
         if menu.shell_request.is_some() {
             self.context_menu.early = Some(EarlyMenu {
                 menu,
@@ -278,6 +281,7 @@ impl Explorer {
         &mut self,
         position: Point<Pixels>,
         extended: bool,
+        background: bool,
         cx: &mut Context<Self>,
     ) -> ContextMenu {
         // The menu's timeline starts here: what it takes to make it counts too (#1945).
@@ -345,6 +349,20 @@ impl Explorer {
         } else {
             self.without_empty_more_options(entries, &targets)
         };
+        // A search can retain its selection on a background press.
+        let mut folder_colors = None;
+        if !background
+            && !self.shows_shelf()
+            && let Some(path) = crate::folder_colors::target(&targets)
+        {
+            let at = entries
+                .iter()
+                .position(|row| pref_key(row) == Some(super::tags::TAGS))
+                .or_else(|| entries.iter().position(|row| matches!(row, MenuEntry::Separator)))
+                .unwrap_or(entries.len());
+            folder_colors = crate::folder_colors::current(path);
+            entries.insert(at, folder_color_menu(folder_colors));
+        }
         // Opened from the pane row's "⋯" with Sort folded into it (#474): its choices come along.
         // The background menu has them anyway.
         // The background menu has "Sort by" anyway, and while searching there is no Sort.
@@ -379,6 +397,7 @@ impl Explorer {
         // A server's "New" and a zip's have Arke's own rows only, and keep them.
         menu.new_list = new_list.filter(|_| !off_disk);
         menu.tags = tags;
+        menu.folder_colors = folder_colors;
         self.add_windows_menu(&mut menu, cx);
         menu.mark("made");
         menu
@@ -1388,6 +1407,57 @@ const fn command_pref(command: MenuCommand) -> Option<&'static str> {
         C::MoveToNewFolder => Some("move_new_folder"),
         C::Custom(key) => Some(key),
         _ => None,
+    }
+}
+
+fn folder_color_menu(colors: Option<crate::folder_colors::Colors>) -> MenuEntry {
+    use crate::folder_colors::{Action, Colors, HIGHLIGHTS, PRESETS};
+    let icon = colors.map(|c| c.icon);
+    let alpha = colors.map_or(0, Colors::alpha);
+    let choice = |label, action, checked| {
+        checked_item(label, None, MenuCommand::FolderColor(action), checked)
+    };
+    let mut children: Vec<_> = PRESETS
+        .iter()
+        .map(|&(label, rgb)| choice(label, Action::Icon(rgb), icon == Some(rgb)))
+        .collect();
+    if let Some(rgb) = icon
+        && !PRESETS.iter().any(|&(_, preset)| preset == rgb)
+    {
+        children.push(checked_item_if(
+            format!("自定义颜色 #{rgb:06X}"),
+            MenuCommand::FolderColor(Action::Icon(rgb)),
+            true,
+            false,
+        ));
+    }
+    children.push(MenuEntry::Separator);
+    children.extend(
+        HIGHLIGHTS
+            .iter()
+            .map(|&(label, value)| choice(label, Action::Highlight(value), alpha == value)),
+    );
+    if !HIGHLIGHTS.iter().any(|&(_, value)| value == alpha) {
+        children.push(checked_item_if(
+            format!("自定义高亮（{:.1}%）", f32::from(alpha) * 100.0 / 255.0),
+            MenuCommand::FolderColor(Action::Highlight(alpha)),
+            true,
+            false,
+        ));
+    }
+    children.push(MenuEntry::Separator);
+    children.push(choice("恢复默认", Action::Reset, colors.is_none()));
+    MenuEntry::Submenu {
+        label: "文件夹配色".into(),
+        access: None,
+        enabled: true,
+        icon: None,
+        glyph: Some(Icon::Palette),
+        children,
+        shell: false,
+        lazy: None,
+        key: None,
+        pin: None,
     }
 }
 
