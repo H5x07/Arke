@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime};
 use arke_core::Entry;
 use gpui::App;
 use parking_lot::RwLock;
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 #[derive(Default, PartialEq, Eq)]
@@ -28,22 +29,22 @@ pub(crate) struct Colors {
 static RULES: LazyLock<RwLock<Rules>> = LazyLock::new(RwLock::default);
 
 pub(crate) const PRESETS: &[(&str, u32)] = &[
-    ("红色", 0xef4444),
-    ("橙色", 0xf97316),
-    ("金黄", 0xeab308),
-    ("绿色", 0x22c55e),
-    ("青色", 0x14b8a6),
-    ("蓝色", 0x3b82f6),
-    ("紫色", 0x8b5cf6),
-    ("粉色", 0xec4899),
-    ("灰色", 0x64748b),
+    ("folder_colors.red", 0xef4444),
+    ("folder_colors.orange", 0xf97316),
+    ("folder_colors.gold", 0xeab308),
+    ("folder_colors.green", 0x22c55e),
+    ("folder_colors.teal", 0x14b8a6),
+    ("folder_colors.blue", 0x3b82f6),
+    ("folder_colors.purple", 0x8b5cf6),
+    ("folder_colors.pink", 0xec4899),
+    ("folder_colors.gray", 0x64748b),
 ];
 
 pub(crate) const HIGHLIGHTS: &[(&str, u8)] = &[
-    ("关闭高亮", 0),
-    ("轻度高亮（10%）", 0x1a),
-    ("标准高亮（15%）", 0x26),
-    ("强高亮（25%）", 0x40),
+    ("folder_colors.off", 0),
+    ("folder_colors.light", 0x1a),
+    ("folder_colors.standard", 0x26),
+    ("folder_colors.strong", 0x40),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,7 +133,7 @@ fn rule(value: &Value) -> Option<(String, Colors)> {
 impl Rules {
     #[cfg(test)]
     fn parse(text: &str) -> Self {
-        document(text)
+        document(text, arke_lang::FALLBACK)
             .map(|doc| Self::from_doc(&doc))
             .unwrap_or_default()
     }
@@ -180,34 +181,38 @@ pub(crate) fn items(
         .collect()
 }
 
-fn document(text: &str) -> io::Result<Value> {
+fn document(text: &str, locale: &str) -> io::Result<Value> {
     let doc: Value = serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(text))?;
     if !doc["rules"].is_array() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "缺少有效的 rules 数组",
+            t!("folder_colors.rules", locale = locale).into_owned(),
         ));
     }
     Ok(doc)
 }
 
-fn checked_rule(ix: usize, row: &Value) -> io::Result<(String, Colors)> {
+fn checked_rule(ix: usize, row: &Value, locale: &str) -> io::Result<(String, Colors)> {
     let n = ix + 1;
-    let (id, colors) = rule(row)
-        .ok_or_else(|| io::Error::other(format!("第 {n} 条规则的路径或图标无效")))?;
+    let (id, colors) = rule(row).ok_or_else(|| {
+        io::Error::other(t!("folder_colors.invalid_rule", locale = locale, n = n).into_owned())
+    })?;
     if row.get("background").is_some() && colors.background.is_none() {
-        return Err(io::Error::other(format!("第 {n} 条规则的背景色无效")));
+        return Err(io::Error::other(
+            t!("folder_colors.invalid_background", locale = locale, n = n).into_owned(),
+        ));
     }
     Ok((id, colors))
 }
 
-fn save(file: &Path, path: &Path, action: Action) -> io::Result<Rules> {
-    let name = path
-        .to_str()
-        .ok_or_else(|| io::Error::other("路径编码无效"))?;
-    let wanted = key(name).ok_or_else(|| io::Error::other("文件夹路径无效"))?;
+fn save(file: &Path, path: &Path, action: Action, locale: &str) -> io::Result<Rules> {
+    let name = path.to_str().ok_or_else(|| {
+        io::Error::other(t!("folder_colors.encoding", locale = locale).into_owned())
+    })?;
+    let wanted = key(name)
+        .ok_or_else(|| io::Error::other(t!("folder_colors.path", locale = locale).into_owned()))?;
     let mut doc = match fs::read_to_string(file) {
-        Ok(text) => document(&text)?,
+        Ok(text) => document(&text, locale)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => json!({"rules":[]}),
         Err(e) => return Err(e),
     };
@@ -216,7 +221,7 @@ fn save(file: &Path, path: &Path, action: Action) -> io::Result<Rules> {
     let mut old = None;
     let mut at = rows.len();
     for (ix, row) in rows.iter().enumerate() {
-        let (id, colors) = checked_rule(ix, row)?;
+        let (id, colors) = checked_rule(ix, row, locale)?;
         if id == wanted {
             at = at.min(ix);
             old = Some(colors);
@@ -241,11 +246,11 @@ fn save(file: &Path, path: &Path, action: Action) -> io::Result<Rules> {
         }
         rows.insert(at, merged);
     }
-    replace(file, &serde_json::to_vec_pretty(&doc)?)?;
+    replace(file, &serde_json::to_vec_pretty(&doc)?, locale)?;
     Ok(Rules::from_doc(&doc))
 }
 
-fn replace(file: &Path, bytes: &[u8]) -> io::Result<()> {
+fn replace(file: &Path, bytes: &[u8], locale: &str) -> io::Result<()> {
     // create_new prevents following an existing temporary file. On Windows std::fs::rename
     // uses MoveFileExW with REPLACE_EXISTING; never unlink the old file first.
     for n in 0..100 {
@@ -262,7 +267,9 @@ fn replace(file: &Path, bytes: &[u8]) -> io::Result<()> {
         }
         return result;
     }
-    Err(io::Error::other("无法创建临时文件"))
+    Err(io::Error::other(
+        t!("folder_colors.temporary", locale = locale).into_owned(),
+    ))
 }
 
 #[derive(Default)]
@@ -287,13 +294,18 @@ impl Watch {
         }
         let text = fs::read_to_string(file)?;
         self.stamp = Some(stamp);
-        let doc = document(&text)?;
+        let locale = rust_i18n::locale();
+        let doc = document(&text, &locale)?;
         // Keep the original tolerant first load for existing hand-written configs.
         // Once loaded, never replace working colors with a half-written set of rows.
         let next = if self.loaded {
             let rows = doc["rules"].as_array().unwrap();
-            Rules(rows.iter().enumerate().map(|(i, row)| checked_rule(i, row))
-                .collect::<io::Result<_>>()?)
+            Rules(
+                rows.iter()
+                    .enumerate()
+                    .map(|(i, row)| checked_rule(i, row, &locale))
+                    .collect::<io::Result<_>>()?,
+            )
         } else {
             Rules::from_doc(&doc)
         };
@@ -303,6 +315,8 @@ impl Watch {
 }
 
 struct Edit {
+    // The worker outlives language changes. Use the submitting UI's locale for both errors.
+    locale: String,
     path: PathBuf,
     action: Action,
     events: flume::Sender<crate::explorer::AppEvent>,
@@ -326,6 +340,7 @@ pub(crate) fn submit(
     cx: &App,
 ) {
     let edit = Edit {
+        locale: rust_i18n::locale().to_string(),
         path: path.to_owned(),
         action,
         events: events.clone(),
@@ -334,7 +349,7 @@ pub(crate) fn submit(
         .try_global::<Queue>()
         .is_some_and(|q| q.0.send(edit).is_ok())
     {
-        let message = "文件夹配色服务不可用".to_owned();
+        let message = t!("folder_colors.service").into_owned();
         let _ = events.send(crate::explorer::AppEvent::Notice(Err(message)));
     }
 }
@@ -376,14 +391,14 @@ fn run(file: &Path, rx: &flume::Receiver<Edit>, changed: &flume::Sender<()>) {
     }
     loop {
         match rx.recv_timeout(Duration::from_secs(1)) {
-            Ok(edit) => match save(file, &edit.path, edit.action) {
+            Ok(edit) => match save(file, &edit.path, edit.action, &edit.locale) {
                 Ok(next) => {
                     publish(next);
                     watch.loaded = true;
                     watch.stamp = None;
                 }
                 Err(e) => {
-                    let message = format!("无法保存文件夹配色（{}）：{e}", file.display());
+                    let message = save_error(&edit.locale, file, &e);
                     let _ = edit.events.send(crate::explorer::AppEvent::Notice(Err(message)));
                 }
             },
@@ -397,11 +412,85 @@ fn run(file: &Path, rx: &flume::Receiver<Edit>, changed: &flume::Sender<()>) {
     }
 }
 
+fn save_error(locale: &str, file: &Path, error: &io::Error) -> String {
+    t!("folder_colors.save", locale = locale, file = file.display(), error = error).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use arke_core::EntryKind;
 
     use super::*;
+
+    fn save(file: &Path, path: &Path, action: Action) -> io::Result<Rules> {
+        super::save(file, path, action, arke_lang::FALLBACK)
+    }
+
+    #[test]
+    fn folder_colors_all_locales_have_complete_templates() {
+        use rust_i18n::Backend as _;
+
+        let mut keys = vec![
+            ("folder_colors.title", ""),
+            ("folder_colors.custom_color", "rgb"),
+            ("folder_colors.custom_highlight", "percent"),
+            ("folder_colors.reset", ""),
+            ("folder_colors.rules", ""),
+            ("folder_colors.invalid_rule", "n"),
+            ("folder_colors.invalid_background", "n"),
+            ("folder_colors.encoding", ""),
+            ("folder_colors.path", ""),
+            ("folder_colors.temporary", ""),
+            ("folder_colors.service", ""),
+            ("folder_colors.save", "error file"),
+        ];
+        keys.extend(PRESETS.iter().map(|&(key, _)| (key, "")));
+        keys.extend(HIGHLIGHTS.iter().map(|&(key, _)| (key, "")));
+        for locale in arke_lang::codes() {
+            for &(key, expected) in &keys {
+                // Direct lookup: an English fallback would hide missing translations.
+                let text = crate::texts::Packed
+                    .translate(locale, key)
+                    .unwrap_or_else(|| panic!("missing {locale} {key}"));
+                assert!(!text.trim().is_empty() && text != key, "{locale} {key}");
+                let mut fields: Vec<_> = text
+                    .split("%{")
+                    .skip(1)
+                    .map(|part| part.split_once('}').unwrap().0)
+                    .collect();
+                fields.sort_unstable();
+                assert_eq!(fields.join(" "), expected, "{locale} {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn folder_colors_explicit_locales_interpolate_menu_and_save_errors() {
+        for (locale, title, rule) in [
+            ("en", "Folder colors", "Invalid path or icon in rule 12"),
+            ("zh-CN", "文件夹配色", "第 12 条规则的路径或图标无效"),
+            (
+                "de",
+                "Ordnerfarben",
+                "Ungültiger Pfad oder ungültiges Symbol in Regel 12",
+            ),
+        ] {
+            assert_eq!(t!("folder_colors.title", locale = locale), title);
+            let color = t!("folder_colors.custom_color", locale = locale, rgb = "00ABCD");
+            let highlight = t!(
+                "folder_colors.custom_highlight",
+                locale = locale,
+                percent = "21.6"
+            );
+            assert!(color.contains("#00ABCD"));
+            assert!(highlight.contains("21.6") && highlight.contains('%'));
+            let error = checked_rule(11, &Value::Null, locale).unwrap_err();
+            assert_eq!(error.to_string(), rule);
+            let message = save_error(locale, Path::new("folder-colors.json"), &error);
+            assert!(message.contains("folder-colors.json") && message.contains(rule));
+            assert!(!message.contains("%{"));
+        }
+    }
 
     #[test]
     fn only_one_disk_directory_can_be_the_target() {
@@ -462,7 +551,7 @@ mod tests {
         save(&file, path, Action::Icon(0x654321)).unwrap();
         let loaded = watch.reload(&file).unwrap().unwrap();
         assert_eq!(loaded.color(path).unwrap().background, Some(0x65432137));
-        let read = || document(&fs::read_to_string(&file).unwrap()).unwrap();
+        let read = || document(&fs::read_to_string(&file).unwrap(), arke_lang::FALLBACK).unwrap();
         let doc = read();
         assert_eq!(doc["rules"].as_array().unwrap().len(), 2);
         assert_eq!(doc["rules"][0]["first"], true);

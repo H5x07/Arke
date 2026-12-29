@@ -1414,8 +1414,8 @@ fn folder_color_menu(colors: Option<crate::folder_colors::Colors>) -> MenuEntry 
     use crate::folder_colors::{Action, Colors, HIGHLIGHTS, PRESETS};
     let icon = colors.map(|c| c.icon);
     let alpha = colors.map_or(0, Colors::alpha);
-    let choice = |label, action, checked| {
-        checked_item(label, None, MenuCommand::FolderColor(action), checked)
+    let choice = |key: &'static str, action, checked| {
+        checked_item(t!(key), None, MenuCommand::FolderColor(action), checked)
     };
     let mut children: Vec<_> = PRESETS
         .iter()
@@ -1425,7 +1425,7 @@ fn folder_color_menu(colors: Option<crate::folder_colors::Colors>) -> MenuEntry 
         && !PRESETS.iter().any(|&(_, preset)| preset == rgb)
     {
         children.push(checked_item_if(
-            format!("自定义颜色 #{rgb:06X}"),
+            t!("folder_colors.custom_color", rgb = format!("{rgb:06X}")),
             MenuCommand::FolderColor(Action::Icon(rgb)),
             true,
             false,
@@ -1439,16 +1439,19 @@ fn folder_color_menu(colors: Option<crate::folder_colors::Colors>) -> MenuEntry 
     );
     if !HIGHLIGHTS.iter().any(|&(_, value)| value == alpha) {
         children.push(checked_item_if(
-            format!("自定义高亮（{:.1}%）", f32::from(alpha) * 100.0 / 255.0),
+            t!(
+                "folder_colors.custom_highlight",
+                percent = format!("{:.1}", f32::from(alpha) * 100.0 / 255.0)
+            ),
             MenuCommand::FolderColor(Action::Highlight(alpha)),
             true,
             false,
         ));
     }
     children.push(MenuEntry::Separator);
-    children.push(choice("恢复默认", Action::Reset, colors.is_none()));
+    children.push(choice("folder_colors.reset", Action::Reset, colors.is_none()));
     MenuEntry::Submenu {
-        label: "文件夹配色".into(),
+        label: t!("folder_colors.title").into(),
         access: None,
         enabled: true,
         icon: None,

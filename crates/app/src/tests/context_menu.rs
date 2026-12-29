@@ -7,7 +7,7 @@
 use super::*;
 
 #[gpui::test]
-fn folder_color_picker_keeps_both_menus_open_until_escape(cx: &mut TestAppContext) {
+fn folder_colors_picker_keeps_both_menus_open_until_escape(cx: &mut TestAppContext) {
     use crate::folder_colors::{Action, capture_edits};
 
     let fs = FakeFs::new();
@@ -16,7 +16,7 @@ fn folder_color_picker_keeps_both_menus_open_until_escape(cx: &mut TestAppContex
     let next_edit = cx.update(|_, cx| capture_edits(cx));
     wait_until(cx, &view, "load", loaded(r"C:\picker"));
     right_click(&view, cx, Some(0));
-    super::popup_menus::highlight_row(cx, "文件夹配色");
+    super::popup_menus::highlight_row(cx, &t!("folder_colors.title"));
     cx.simulate_keystrokes("right");
     cx.run_until_parked();
 
@@ -37,7 +37,11 @@ fn folder_color_picker_keeps_both_menus_open_until_escape(cx: &mut TestAppContex
             assert_eq!(menu.checked_labels_at(1), labels);
         });
     };
-    for (ix, rgb, label) in [(0, 0xef4444, "红色"), (1, 0xf97316, "橙色")] {
+    let red = t!("folder_colors.red");
+    let orange = t!("folder_colors.orange");
+    let off = t!("folder_colors.off");
+    let strong = t!("folder_colors.strong");
+    for (ix, rgb, label) in [(0, 0xef4444, &red), (1, 0xf97316, &orange)] {
         let at = view.update(cx, |v, _| {
             let menu = v.context_menu.open.as_ref().unwrap();
             menu.row_drawn_for_test(1, ix).unwrap().center()
@@ -45,22 +49,22 @@ fn folder_color_picker_keeps_both_menus_open_until_escape(cx: &mut TestAppContex
         picker.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
         picker.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
         picker.run_until_parked();
-        check(cx, Action::Icon(rgb), [label, "关闭高亮"]);
+        check(cx, Action::Icon(rgb), [label, &off]);
     }
 
     // Enter repeats the clicked row. No save has completed, even after several changes.
     cx.simulate_keystrokes("enter");
-    check(cx, Action::Icon(0xf97316), ["橙色", "关闭高亮"]);
+    check(cx, Action::Icon(0xf97316), [&orange, &off]);
     cx.simulate_keystrokes("end up enter");
-    check(cx, Action::Highlight(0x40), ["橙色", "强高亮（25%）"]);
+    check(cx, Action::Highlight(0x40), [&orange, &strong]);
     cx.simulate_keystrokes("home enter");
-    check(cx, Action::Icon(0xef4444), ["红色", "强高亮（25%）"]);
+    check(cx, Action::Icon(0xef4444), [&red, &strong]);
     cx.simulate_keystrokes("end up up up up enter");
-    check(cx, Action::Highlight(0), ["红色", "关闭高亮"]);
+    check(cx, Action::Highlight(0), [&red, &off]);
     cx.simulate_keystrokes("end enter");
-    check(cx, Action::Reset, ["关闭高亮", "恢复默认"]);
+    check(cx, Action::Reset, [&off, &t!("folder_colors.reset")]);
     cx.simulate_keystrokes("up enter");
-    check(cx, Action::Highlight(0x40), ["蓝色", "强高亮（25%）"]);
+    check(cx, Action::Highlight(0x40), [&t!("folder_colors.blue"), &strong]);
 
     cx.simulate_keystrokes("escape");
     let depth = view.update(cx, |v, _| v.context_menu.open.as_ref().unwrap().depth());
